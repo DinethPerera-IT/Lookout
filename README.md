@@ -564,6 +564,24 @@ The wording fits a single-person homelab: "Your server, at a glance". The priori
 
 `demo.sh reset` then resolved all three in about 10 s.
 
+### Pausing during homelab work (`lookout-pause`)
+
+**What is it?** Restarting things on purpose makes Lookout open incidents and spend CPU on AI explanations for problems that aren't real. `sudo lookout-pause 3h` switches all of Lookout off for up to 24 h, and it comes back on by itself, even after a reboot.
+
+**How does it work?**
+- **One flag file.** `/var/lib/lookout-pause/until` holds the end time. A drop-in on all four Lookout units (`ConditionPathExists=!…`) makes systemd skip any start while it exists: at boot, from the timer, from an `OnFailure=` hook or by hand (so `lookoutctl.sh start` and `run` do nothing during a pause). A skipped start is "condition not met", not a failure, so `Restart=always` doesn't loop. The hooks on caddy, docker, cloudflared and discordbot are not touched.
+- **A resume timer** (`lookout-resume.timer`, every 5 min and 1 min after boot, enabled only during a pause) runs `lookout-pause tick`. While paused, it sends Uptime Kuma a green `paused until 19:30` heartbeat with Lookout's own `push_kuma()`, as the `lookout` user. Kuma's own pause button needs an admin login, which would be another secret on the server.
+- **Resume is checked.** When the time is up (or on `lookout-pause off`), it removes the flag, re-enables the timer, watcher and dashboard, and waits up to 20 s for all three to be active and `127.0.0.1:8088` to answer. Only then does it switch the resume timer off. If anything is down, it logs why, sends Kuma a **red** heartbeat and tries again on the next tick.
+- **`lookout-pause status`** (no sudo) shows the end time and every unit's state. It also warns when Lookout is off **without** a pause, because then nothing will bring it back.
+
+```bash
+sudo deploy/install-pause.sh     # install or update (starts and stops nothing)
+sudo lookout-pause 3h            # or 90m; at most 24h
+lookout-pause status
+sudo lookout-pause off           # back on now
+journalctl -u lookout-resume     # what each tick did
+```
+
 ## Usage
 
 ```bash
@@ -581,6 +599,7 @@ python3 -m lookout.dashboard.sample     # rebuild the bundled replay dataset (sy
 python3 -m lookout.dashboard.sample --from-db STATE.sqlite   # ... or from a recorded demo-lab run
 deploy/demo/demo.sh start|crash-oom|crash-db|crash-port|reset   # the demo lab
 deploy/lookoutctl.sh status|start|stop|restart|run|resolve|reset|test|latest|logs   # everyday control
+sudo lookout-pause 3h|status|off   # pause during homelab work, back on by itself (max 24h)
 # Expo: DEMO.md · Caddy block (LAN/Tailscale only): deploy/caddy/lookout.caddy
 ```
 
@@ -598,7 +617,7 @@ python3 -m venv .venv && .venv/bin/pip install pytest
 
 ## Secrets
 
-The Discord webhook and Kuma push URLs live in `.env` (gitignored, `chmod 600`, created by hand from `.env.example`). systemd loads it with `EnvironmentFile=` (as root, before the sandbox starts), and the code only reads environment variables. Shadow mode needs only `KUMA_PUSH_URL` (and optionally `DISCORD_SHADOW_WEBHOOK_URL`).
+The Discord webhook and Kuma push URLs live in `.env` (gitignored, `chmod 600`, created by hand from `.env.example`). systemd loads it with `EnvironmentFile=` (as root, before the sandbox starts), and the code only reads environment variables. Shadow mode needs only `KUMA_PUSH_URL` (and optionally `DISCORD_SHADOW_WEBHOOK_URL`). `lookout-resume.service` loads the same file only for `KUMA_PUSH_URL` (the "paused" heartbeat).
 
 **Discord is optional** (`[notify] discord` in `config.toml`, currently **false**: dashboard only). When off, Lookout never calls Discord and needs no `DISCORD_*` secrets. Everything else is unchanged:
 - incidents and history are recorded for the dashboard

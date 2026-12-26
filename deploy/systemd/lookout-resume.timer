@@ -1,0 +1,13 @@
+# Checks a Lookout pause every 5 minutes and 1 minute after boot. lookout-pause enables it
+# when a pause starts and it disables itself once Lookout is confirmed back on, so a
+# reboot during a pause can't lose the resume.
+[Unit]
+Description=Check whether a Lookout pause has ended
+
+[Timer]
+OnBootSec=1min
+OnCalendar=*:0/5
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

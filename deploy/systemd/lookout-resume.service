@@ -1,0 +1,25 @@
+# One check of a Lookout pause ("lookout-pause tick"). Started by lookout-resume.timer, and by
+# lookout-pause itself for the first "paused" heartbeat and for "off".
+# Runs as root because it enables and starts Lookout's units; the Kuma push drops to user lookout.
+[Unit]
+Description=Lookout pause: resume when the time is up, else send the paused heartbeat
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Only for KUMA_PUSH_URL (read by systemd as root, never printed). Optional ("-"): without it
+# the heartbeat is skipped but resuming still works. Filled in by deploy/install-pause.sh.
+EnvironmentFile=-@ENV_FILE@
+ExecStart=/usr/local/sbin/lookout-pause tick
+TimeoutStartSec=2min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/lookout-pause
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
